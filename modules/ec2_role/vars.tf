@@ -16,6 +16,10 @@ variable "policy_description" {
   }
 }
 
-variable "assume_role_policy" {}
+variable "assume_role_policy" {
+  type = string
+}
 
-variable "policy" {}
+variable "policy" {
+  type = string
+}
