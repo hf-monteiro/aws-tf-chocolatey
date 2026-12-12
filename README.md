@@ -86,3 +86,7 @@ choco push MyPackage.1.0.0.nupkg --source="http://<EC2_IP>/chocolatey" --api-key
 choco source add -n=MyRepo -s="http://<EC2_IP>/chocolatey"
 choco install <package-name>
 ```
+
+## License
+
+Released under the [MIT License](LICENSE). The modules `modules/ec2_instance` and `modules/sg_security_group` are adapted from [terraform-aws-modules](https://github.com/terraform-aws-modules) and remain under the Apache License 2.0; see the `LICENSE` file in each module folder.
