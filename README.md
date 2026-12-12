@@ -2,23 +2,23 @@
 
 [![CI](https://github.com/hf-monteiro/aws-tf-chocolatey/actions/workflows/ci.yml/badge.svg)](https://github.com/hf-monteiro/aws-tf-chocolatey/actions/workflows/ci.yml)
 
-Terraform lab for deploying a self-hosted Chocolatey NuGet package repository on AWS. Provisions a Windows EC2 instance running IIS with the Chocolatey.Server web application, backed by an IAM role for S3 access.
+Terraform lab for deploying a self-hosted Chocolatey NuGet package repository on AWS. Provisions a Windows EC2 instance with a data volume; its user data script installs IIS and the Chocolatey.Server web application.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    subgraph VPC["VPC"]
+    subgraph VPC["VPC (cidr_blocks, default 172.31.0.0/16)"]
         subgraph SG["Security Group"]
             EC2["EC2 Windows Server\nChocolatey.Server\n(IIS web app)\nuser_data bootstrap"]
         end
+        CLIENT["Choco Clients\n(Windows hosts in the VPC)"]
     end
 
-    CLIENT["Choco Clients\n(Windows hosts)"] -- "HTTP\nchoco install/update" --> EC2
-    OPS["Operator"] -- "RDP port 3389" --> EC2
-
-    EC2 --> IAM["IAM Role\nS3 read/write"]
-    EC2 --> S3["S3 Bucket\nPackage storage\n/ artifacts"]
+    CLIENT -- "HTTP 80\nchoco install/push" --> EC2
+    OPS["Operator"] -- "RDP 3389\n(0.0.0.0/0, lab only)" --> EC2
+    EC2 --> PROFILE["Instance profile\n(existing IAM role: var.ec2_role)"]
+    EC2 --- EBS["EBS data volume\n50 GB"]
 
     subgraph "Chocolatey.Server"
         IIS["IIS Site\nChocolateyServer"]
@@ -29,61 +29,81 @@ flowchart TD
     EC2 --- IIS & PKG & CFG
 ```
 
+The security group allows RDP from anywhere and all traffic from `cidr_blocks`, so the repository is reachable only from inside the VPC. Restrict the RDP rule before using this outside a lab.
+
+The instance profile wraps an IAM role that must already exist; Terraform does not create it. The stack also launches a second instance, `<name>-network-interface`, attached to a separately created network interface.
+
 ## Repository Structure
 
 ```
 ├── chocolatey-repository/
-│   ├── main.tf               # EC2 + security group + IAM role + S3
-│   ├── user_data.tpl         # Bootstrap: installs IIS + Chocolatey.Server
-│   ├── variables.tf          # Input variables
-│   ├── outputs.tf            # Output values
-│   ├── assume_role_policy.json  # EC2 trust policy
-│   └── policy_s3_bucket.json    # S3 access policy
+│   ├── main.tf                  # Security group, instance profile, EC2 instances, EBS volume
+│   ├── user_data.tpl            # Bootstrap: installs IIS + Chocolatey.Server
+│   ├── variables.tf             # Input variables
+│   ├── outputs.tf               # Output values
+│   ├── versions.tf              # Terraform and provider versions
+│   ├── assume_role_policy.json  # EC2 trust policy (not used by main.tf)
+│   └── policy_s3_bucket.json    # S3 policy (not used by main.tf)
 └── modules/
-    ├── ec2_instance/         # EC2 module
-    ├── ec2_role/             # IAM role module
-    └── sg_security_group/    # Security group module
+    ├── ec2_instance/            # EC2 module
+    ├── ec2_role/                # IAM role module (not used by main.tf)
+    └── sg_security_group/       # Security group module
 ```
 
 ## Prerequisites
 
-- [Terraform](https://learn.hashicorp.com/tutorials/terraform/install-cli) installed
+- [Terraform](https://developer.hashicorp.com/terraform/install) 1.5 or later
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured
 - Existing VPC with at least one subnet
-- IAM user with admin permissions
+- An Amazon-owned Windows Server AMI ID (the AMI lookup filters on `owners = ["amazon"]`)
+- An existing IAM role for the instance profile
 
 ## Variables to Update
+
+All variables have placeholder defaults in `chocolatey-repository/variables.tf`.
 
 | Variable | Description |
 |----------|-------------|
 | `vpc_id` | Target VPC ID |
 | `subnet_id` | Subnet ID for EC2 placement |
+| `availability_zone` | Availability zone of that subnet (the data volume is created there) |
+| `private_ip` | Fixed private IP for the instance, inside the subnet |
 | `image_id` | Windows Server AMI ID |
+| `key_name` | EC2 key pair name (used to decrypt the Windows password) |
+| `ec2_role` | Name of the existing IAM role for the instance profile |
+| `cidr_blocks` | VPC CIDR allowed full access to the instance |
+| `instance_type` | Instance type (default `t3.large`) |
+| `name` | Name tag for the instance and security group |
 | `region` | AWS region |
-| `cidr_blocks` | VPC CIDR for internal access |
 
 ## Usage
 
 ```shell
-aws configure
-
+cd chocolatey-repository
 terraform init
 terraform plan
-terraform apply --auto-approve
+terraform apply
 ```
 
 ## Post-Deployment
 
-The `user_data` bootstrap creates an IIS site called **ChocolateyServer** at `C:\tools\chocolatey.server`. A default `Web.config` is generated — change the default API key and credentials before exposing to production networks.
+On first boot, `user_data.tpl`:
+
+- formats the 50 GB data volume and renames the computer to `chocolatey-repository`
+- installs Chocolatey, IIS and the `chocolatey.server` package
+- creates an IIS site called **ChocolateyServer** at `C:\tools\chocolatey.server` and stops the default website
+- turns off Windows Firewall and configures WinRM with Ansible's remoting script
+
+Chocolatey.Server ships with a default API key in `Web.config`; change it before anyone else can reach the server.
 
 **Push a package to the repository:**
 ```powershell
-choco push MyPackage.1.0.0.nupkg --source="http://<EC2_IP>/chocolatey" --api-key="<your-api-key>"
+choco push MyPackage.1.0.0.nupkg --source="http://<EC2_PRIVATE_IP>/chocolatey" --api-key="<your-api-key>"
 ```
 
 **Register the repository on choco clients:**
 ```powershell
-choco source add -n=MyRepo -s="http://<EC2_IP>/chocolatey"
+choco source add -n=MyRepo -s="http://<EC2_PRIVATE_IP>/chocolatey"
 choco install <package-name>
 ```
 
