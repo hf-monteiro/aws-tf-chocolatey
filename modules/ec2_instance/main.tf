@@ -5,13 +5,20 @@ locals {
 resource "aws_instance" "this" {
   count = var.create && !var.create_spot_instance ? 1 : 0
 
-  ami                  = var.ami
-  instance_type        = var.instance_type
-  cpu_core_count       = var.cpu_core_count
-  cpu_threads_per_core = var.cpu_threads_per_core
-  user_data            = var.user_data
-  user_data_base64     = var.user_data_base64
-  hibernation          = var.hibernation
+  ami           = var.ami
+  instance_type = var.instance_type
+
+  dynamic "cpu_options" {
+    for_each = var.cpu_core_count != null ? [1] : []
+    content {
+      core_count       = var.cpu_core_count
+      threads_per_core = var.cpu_threads_per_core
+    }
+  }
+
+  user_data        = var.user_data
+  user_data_base64 = var.user_data_base64
+  hibernation      = var.hibernation
 
   availability_zone      = var.availability_zone
   subnet_id              = var.subnet_id
@@ -28,30 +35,6 @@ resource "aws_instance" "this" {
   ipv6_address_count          = var.ipv6_address_count
   ipv6_addresses              = var.ipv6_addresses
 
-  provisioner "file" {
-    source      = "./files/Nessus-10.2.0-es7.x86_64.rpm"
-    destination = "/home/ec2-user/Nessus-10.2.0-es7.x86_64.rpm"
-    connection {
-      type        = "ssh"
-      user        = "ec2-user"
-      private_key = file("~/.ssh/id_rsa")
-      host        = self.public_dns
-    }
-  }
-
-  provisioner "remote-exec" {
-    inline = [
-      "sudo rpm -iv /home/ec2-user/Nessus-10.2.0-es7.x86_64.rpm",
-      "sudo systemctl start nessusd",
-      "sudo systemctl enable nessusd",
-    ]
-    connection {
-      type        = "ssh"
-      user        = "ec2-user"
-      private_key = file("~/.ssh/id_rsa")
-      host        = self.public_dns
-    }
-  }
 
   ebs_optimized = var.ebs_optimized
 
@@ -163,13 +146,20 @@ resource "aws_instance" "this" {
 resource "aws_spot_instance_request" "this" {
   count = var.create && var.create_spot_instance ? 1 : 0
 
-  ami                  = var.ami
-  instance_type        = var.instance_type
-  cpu_core_count       = var.cpu_core_count
-  cpu_threads_per_core = var.cpu_threads_per_core
-  user_data            = var.user_data
-  user_data_base64     = var.user_data_base64
-  hibernation          = var.hibernation
+  ami           = var.ami
+  instance_type = var.instance_type
+
+  dynamic "cpu_options" {
+    for_each = var.cpu_core_count != null ? [1] : []
+    content {
+      core_count       = var.cpu_core_count
+      threads_per_core = var.cpu_threads_per_core
+    }
+  }
+
+  user_data        = var.user_data
+  user_data_base64 = var.user_data_base64
+  hibernation      = var.hibernation
 
   availability_zone      = var.availability_zone
   subnet_id              = var.subnet_id
@@ -193,7 +183,6 @@ resource "aws_spot_instance_request" "this" {
   wait_for_fulfillment           = var.spot_wait_for_fulfillment
   spot_type                      = var.spot_type
   launch_group                   = var.spot_launch_group
-  block_duration_minutes         = var.spot_block_duration_minutes
   instance_interruption_behavior = var.spot_instance_interruption_behavior
   valid_until                    = var.spot_valid_until
   valid_from                     = var.spot_valid_from

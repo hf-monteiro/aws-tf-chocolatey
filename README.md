@@ -1,5 +1,7 @@
 # Windows Package Repository Lab (Chocolatey)
 
+[![CI](https://github.com/hf-monteiro/aws-tf-chocolatey/actions/workflows/ci.yml/badge.svg)](https://github.com/hf-monteiro/aws-tf-chocolatey/actions/workflows/ci.yml)
+
 Terraform lab for deploying a self-hosted Chocolatey NuGet package repository on AWS. Provisions a Windows EC2 instance running IIS with the Chocolatey.Server web application, backed by an IAM role for S3 access.
 
 ## Architecture

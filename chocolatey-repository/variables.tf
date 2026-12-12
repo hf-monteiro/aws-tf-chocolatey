@@ -40,12 +40,6 @@ variable "subnet_id" {
   default     = "subnet-06c309b2a13051e40"
 }
 
-variable "iam_policy_name" {
-  description = ""
-  type        = string
-  default     = ""
-}
-
 variable "key_name" {
   description = "AWS key pair name"
   type        = string
